@@ -104,10 +104,11 @@ class DataLoader(Generic[KeyT, ReturnT, CacheKeyT]):
 
         cache_key = self.get_cache_key(key)
 
-        # If caching and there is a cache-hit, return cached Future.
+        # If caching and there is a cache-hit, return cached Future. A Future
+        # cancelled by an earlier caller has no value, so load the key again.
         if self.cache:
             cached_result = self._cache.get(cache_key)
-            if cached_result:
+            if cached_result and not cached_result.cancelled():
                 return cached_result
 
         # Otherwise, produce a new Future for this value.
@@ -179,8 +180,9 @@ class DataLoader(Generic[KeyT, ReturnT, CacheKeyT]):
         """
         cache_key = self.get_cache_key(key)
 
-        # Only add the key if it does not already exist.
-        if cache_key not in self._cache:
+        # Only add the key if it does not already exist, or if its load was cancelled.
+        cached_result = self._cache.get(cache_key)
+        if cached_result is None or cached_result.cancelled():
             # Cache a rejected future if the value is an Error, in order to match
             # the behavior of load(key).
             future = self.loop.create_future()

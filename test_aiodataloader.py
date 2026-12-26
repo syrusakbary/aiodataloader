@@ -1,4 +1,12 @@
-from asyncio import CancelledError, Future, gather, get_running_loop, sleep
+from asyncio import (
+    CancelledError,
+    Future,
+    gather,
+    get_running_loop,
+    sleep,
+    TimeoutError,
+    wait_for,
+)
 from collections.abc import Callable, Coroutine
 from functools import partial
 from typing import Any, TypeVar
@@ -322,6 +330,43 @@ async def test_does_not_attempt_to_set_cancelled_future() -> None:
     await sleep(0.001)
 
     exception_handler.assert_not_called()
+
+
+async def test_loads_a_key_again_after_its_load_was_cancelled() -> None:
+    fut: Future[None] = Future()
+
+    async def resolve(keys: list[int]) -> list[int]:
+        await fut
+        return keys
+
+    identity_loader, load_calls = id_loader(resolve=resolve)
+
+    with pytest.raises(TimeoutError):
+        await wait_for(identity_loader.load(1), timeout=0.001)
+
+    fut.set_result(None)
+
+    assert await identity_loader.load(1) == 1
+    assert load_calls == [[1], [1]]
+
+    # The new value is cached
+    assert await identity_loader.load(1) == 1
+    assert load_calls == [[1], [1]]
+
+
+async def test_allows_priming_a_key_after_its_load_was_cancelled() -> None:
+    async def call_fn(keys: list[str]) -> list[str]:
+        return keys
+
+    identity_loader = DataLoader(call_fn)
+
+    promise = identity_loader.load("A")
+    await sleep(0)
+    promise.cancel()
+
+    identity_loader.prime("A", "X")
+
+    assert await identity_loader.load("A") == "X"
 
 
 async def test_does_not_attempt_to_set_future_with_result() -> None:
