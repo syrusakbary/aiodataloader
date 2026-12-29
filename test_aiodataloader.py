@@ -484,6 +484,26 @@ async def test_batches_loads_occuring_within_promises() -> None:
     assert load_calls == [["A", "B"]]
 
 
+async def test_cancelled_batch_settles_loads_and_allows_retry() -> None:
+    started: Future[None] = get_running_loop().create_future()
+
+    async def batch(keys: list[int]) -> list[int]:
+        if not started.done():
+            started.set_result(None)
+            raise CancelledError
+        return keys
+
+    loader = DataLoader(batch)
+    first = loader.load(1)
+    second = loader.load(2)
+    loader.clear(2).prime(2, 42)
+    await started
+
+    assert first.cancelled()
+    assert second.cancelled()
+    assert await loader.load_many([1, 2]) == [1, 42]
+
+
 async def test_catches_error_if_loader_resolver_fails() -> None:
     exc = Exception("AOH!")
 
