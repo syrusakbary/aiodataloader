@@ -1,6 +1,7 @@
 import sys
 from asyncio import (
     AbstractEventLoop,
+    CancelledError,
     ensure_future,
     Future,
     gather,
@@ -283,6 +284,16 @@ async def dispatch_queue_batch(
                 else:
                     ql.future.set_result(value)
 
+    except CancelledError:
+        # Dispatch runs in a separate task. Its cancellation does not
+        # otherwise reach callers awaiting the per-key futures.
+        for ql in queue:
+            if loader.cache:
+                cache_key = loader.get_cache_key(ql.key)
+                if loader._cache.get(cache_key) is ql.future:
+                    del loader._cache[cache_key]
+            ql.future.cancel()
+        raise
     except Exception as e:
         return failed_dispatch(loader, queue, e)
 
